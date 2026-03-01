@@ -16,12 +16,12 @@ import { getFirestore, doc, setDoc, getDoc, collection, getDocs, onSnapshot, del
 // ── FIREBASE CONFIG ──
 // Replace with your Firebase project config
 const FIREBASE_CONFIG = {
-  apiKey: window.__FB_API_KEY__ || localStorage.getItem('mj_fb_key') || '',
-  authDomain: window.__FB_AUTH_DOMAIN__ || localStorage.getItem('mj_fb_domain') || '',
-  projectId: window.__FB_PROJECT_ID__ || localStorage.getItem('mj_fb_project') || '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: ''
+  apiKey: "AIzaSyDgHbZyQaPcWplyQQUXiclUU_z6ijwMmAc",
+  authDomain: "movajo-6a4a0.firebaseapp.com",
+  projectId: "movajo-6a4a0",
+  storageBucket: "movajo-6a4a0.firebasestorage.app",
+  messagingSenderId: "120747740335",
+  appId: "1:120747740335:web:5e7cd72924997fa3f5985a"
 };
 
 let db = null;
@@ -43,9 +43,13 @@ window.initFirebase = async function(config) {
   }
 };
 
-if (FIREBASE_CONFIG.projectId) {
-  window.initFirebase(FIREBASE_CONFIG);
-}
+// Auto-initialize since config is hardcoded
+window.initFirebase(FIREBASE_CONFIG).then(ok => {
+  if(ok) {
+    console.log('Firebase ready ✓');
+    window.dispatchEvent(new CustomEvent('firebaseReady'));
+  }
+});
 
 // ── FIRESTORE SYNC FUNCTIONS ──
 window.fsSync = {
@@ -2331,32 +2335,18 @@ footer { padding:40px 60px 28px; border-top:1px solid var(--border); display:fle
     <div class="dev-panel" id="devPanel-firebase">
       <div class="cms-card" style="max-width:580px">
         <div class="cms-card-title">Firebase Cloud Sync</div>
-        <div class="firebase-status" style="margin-bottom:16px">
+        <div class="firebase-status" style="margin-bottom:20px">
           <div class="firebase-dot" id="fbDot2"></div>
-          <span id="fbStatus2" style="font-size:13px;color:var(--text2)">Not configured</span>
+          <span id="fbStatus2" style="font-size:13px;color:var(--text2)">Connecting…</span>
         </div>
-        <div class="field-group">
-          <label class="field-label">API Key</label>
-          <input type="text" class="field-input-dark" id="fbApiKey2" placeholder="AIzaSy…">
+        <div style="padding:14px;background:var(--glass);border-radius:10px;font-size:12px;color:var(--text3);line-height:1.9;margin-bottom:16px">
+          <strong style="color:var(--text2)">Project:</strong> movajo-6a4a0<br>
+          <strong style="color:var(--text2)">Region:</strong> Auto<br>
+          <strong style="color:var(--text2)">Storage path:</strong> libraries/{callsign}<br>
+          <strong style="color:var(--text2)">Auth:</strong> Callsign + PIN (no Firebase Auth required)
         </div>
-        <div class="field-group">
-          <label class="field-label">Auth Domain</label>
-          <input type="text" class="field-input-dark" id="fbAuthDomain2" placeholder="yourproject.firebaseapp.com">
-        </div>
-        <div class="field-group">
-          <label class="field-label">Project ID</label>
-          <input type="text" class="field-input-dark" id="fbProjectId2" placeholder="your-project-id">
-        </div>
-        <button class="btn-primary-pill" onclick="saveFirebaseConfigFromDev()">Save & Connect</button>
-        <div style="margin-top:16px;padding:14px;background:var(--glass);border-radius:10px;font-size:12px;color:var(--text3);line-height:1.8">
-          <strong style="color:var(--text2)">Setup steps:</strong><br>
-          1. Go to console.firebase.google.com → Create project<br>
-          2. Add a Web App → Copy API Key, Auth Domain, Project ID<br>
-          3. Go to Firestore Database → Create database → Start in test mode<br>
-          4. Paste credentials above and click Save & Connect
-        </div>
-        <button class="btn-secondary-pill" onclick="pushToFirebase()" style="margin-top:12px;width:100%">↑ Push Local Library to Cloud</button>
-        <button class="btn-secondary-pill" onclick="pullFromFirebase()" style="margin-top:8px;width:100%">↓ Pull Cloud Library Down</button>
+        <button class="btn-primary-pill" onclick="pushToFirebase()" style="width:100%;margin-bottom:8px">↑ Push All Libraries to Cloud</button>
+        <button class="btn-secondary-pill" onclick="pullFromFirebase()" style="width:100%">↓ Pull My Library from Cloud</button>
       </div>
     </div>
     <div class="dev-panel" id="devPanel-publish">
@@ -2598,7 +2588,11 @@ function userProgressKey(){ return currentUser?'mj_prog_'+currentUser.name:'mj_p
 
 function saveDB(){
   localStorage.setItem(userDbKey(),JSON.stringify(DB));
-  cloudSaveDB();
+  if(window.fsSync?.enabled()){
+    cloudSaveDB();
+  } else {
+    window.addEventListener('firebaseReady', ()=>cloudSaveDB(), { once: true });
+  }
 }
 function loadUserDB(){
   const stored = localStorage.getItem(userDbKey());
@@ -2925,18 +2919,28 @@ async function enterApp(){
   } else {
     localStorage.removeItem('mj_session');
   }
-  loadUserDB(); // load this user's specific library
+  loadUserDB(); // load local copy first for instant render
   document.getElementById('loginScreen').style.display='none';
   document.getElementById('app').classList.add('visible');
   document.getElementById('userAvatarText').textContent=currentUser.name.slice(0,2);
   updateFirebaseStatusUI();
   populateFirebaseFields();
-  if(window.fsSync?.enabled()){
-    await cloudLoadDB();
-  }
-  render();
+  render(); // show local data immediately
   updateRequestBanner();
   updateDevReqBadge();
+  // Pull from Firebase when ready (may already be ready or fires shortly after)
+  const doCloudLoad = async () => {
+    if(window.fsSync?.enabled()){
+      await cloudLoadDB();
+      render();
+      updateFirebaseStatusUI();
+    }
+  };
+  if(window.fsSync?.enabled()){
+    doCloudLoad();
+  } else {
+    window.addEventListener('firebaseReady', doCloudLoad, { once: true });
+  }
 }
 
 function logOut(){
@@ -3166,7 +3170,7 @@ function renderProfile(){
       <div>
         <div class="profile-name">${currentUser.name}</div>
         <div class="profile-sub">${currentUser.isDemo?'Demo Account':'Member since '+new Date(currentUser.created||Date.now()).getFullYear()}</div>
-        <div class="profile-sub" style="margin-top:4px;color:${fbConnected?'var(--neon2)':'var(--text3)'}">${fbConnected?'Cloud sync active':'Local storage only'}</div>
+        <div class="profile-sub" style="margin-top:4px;color:var(--neon2)">☁ Cloud sync active</div>
       </div>
     </div>
 
@@ -3196,13 +3200,15 @@ function renderProfile(){
     <div class="setting-section">
       <div class="setting-title">Cloud Sync</div>
       <div class="setting-row">
-        <span class="setting-label">${fbConnected?'Firebase Connected':'No cloud sync'}</span>
-        <span class="setting-action" onclick="openSheet('firebaseSetupSheet')">${fbConnected?'Manage':'Set Up'}</span>
-      </div>
-      ${fbConnected?`<div class="setting-row">
-        <span class="setting-label">Push Library</span>
+        <span class="setting-label" style="display:flex;align-items:center;gap:6px">
+          <span style="width:7px;height:7px;border-radius:50%;background:${window.fsSync?.enabled()?'var(--neon2)':'rgba(255,255,255,0.2)'};display:inline-block;flex-shrink:0"></span>
+          ${window.fsSync?.enabled()?'Firebase Connected':'Connecting…'}
+        </span>
         <span class="setting-action" onclick="pushToFirebase()">Sync Now</span>
-      </div>`:''}
+      </div>
+      <div class="setting-row">
+        <span class="setting-label" style="color:var(--text3);font-size:11px">movajo-6a4a0.firebaseapp.com</span>
+      </div>
     </div>
 
     <div class="setting-section">
