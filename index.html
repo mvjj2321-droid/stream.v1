@@ -2600,7 +2600,17 @@ function loadUserDB(){
   const prog = localStorage.getItem(userProgressKey());
   watchProgress = prog ? JSON.parse(prog) : {};
 }
-function saveUsers(){localStorage.setItem('mj_users',JSON.stringify(users));}
+function saveUsers(){
+  localStorage.setItem('mj_users',JSON.stringify(users));
+  // Sync each user profile to Firestore
+  if(window.fsSync?.enabled()){
+    Object.values(users).forEach(u => window.fsSync.saveUser(u.name, u));
+  } else {
+    window.addEventListener('firebaseReady', ()=>{
+      Object.values(users).forEach(u => window.fsSync.saveUser(u.name, u));
+    }, { once: true });
+  }
+}
 function saveProgress(){
   localStorage.setItem(userProgressKey(),JSON.stringify(watchProgress));
   if(currentUser&&!currentUser.isDemo&&window.fsSync?.enabled()) {
@@ -2833,11 +2843,22 @@ function clearNfcPinBoxes(){
 }
 
 // ── SIGN IN ──
-function submitPinLogin(){
+async function submitPinLogin(){
   const name=document.getElementById('pinName').value.trim().toUpperCase();
   if(!name||name.length!==4||!/^[A-Z]{4}$/.test(name)){toast('Enter exactly 4 letters','error');document.getElementById('pinName')?.focus();return}
   const pin = getPinBoxValue('pb');
   if(pin.length!==6){toast('Enter 6-digit PIN','error');return}
+
+  // Check locally first, then fall back to Firestore
+  if(!users[name]){
+    toast('Looking up profile…','info');
+    const cloudUser = await window.fsSync?.loadUser(name);
+    if(cloudUser){
+      users[name] = cloudUser;
+      localStorage.setItem('mj_users', JSON.stringify(users));
+    }
+  }
+
   if(!users[name]){toast('Callsign not found — register first','error');return}
   if(users[name].pin!==pin){toast('Incorrect PIN','error');clearPinBoxes('pb');return}
   if(users[name].access==='none'){toast('Access revoked by admin','error');return}
@@ -2957,7 +2978,29 @@ function confirmLogOut(){
 
 (function checkSession(){
   const s=localStorage.getItem('mj_session');
-  if(s){try{const u=JSON.parse(s);if(u&&u.name){currentUser=u.isDemo?{name:'DEMO',isDemo:true,access:'full'}:{...u};if(!u.isDemo&&users[u.name])currentUser={...users[u.name]};enterApp();}}catch(e){}}
+  if(!s) return;
+  try{
+    const u=JSON.parse(s);
+    if(!u||!u.name) return;
+    if(u.isDemo){ currentUser={name:'DEMO',isDemo:true,access:'full'}; enterApp(); return; }
+    if(users[u.name]){
+      currentUser={...users[u.name]};
+      enterApp();
+    } else {
+      // User not in localStorage — fetch from Firestore (cross-device)
+      const tryLoad = async () => {
+        const cloudUser = await window.fsSync?.loadUser(u.name);
+        if(cloudUser){
+          users[u.name]=cloudUser;
+          localStorage.setItem('mj_users',JSON.stringify(users));
+          currentUser={...cloudUser};
+          enterApp();
+        }
+      };
+      if(window.fsSync?.enabled()){ tryLoad(); }
+      else { window.addEventListener('firebaseReady', tryLoad, { once: true }); }
+    }
+  }catch(e){}
 })();
 
 // ══════════════════════════════════════════════════════
